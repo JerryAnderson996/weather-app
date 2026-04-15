@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather App - Multi City</title>
+<style>
+  /* ============================================= */
+  /* RESET & BASE                                  */
+  /* ============================================= */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 15px;
+  }
+  h1 { font-size: 2rem; margin-bottom: 20px; text-align: center; }
+
+  /* ============================================= */
+  /* BARRA DI RICERCA                              */
+  /* ============================================= */
+  .search-container {
+    display: flex; gap: 10px; margin-bottom: 25px;
+    width: 100%; max-width: 500px;
+  }
+  .search-container input {
+    flex: 1; padding: 12px 16px; border: none; border-radius: 12px;
+    font-size: 1rem; background: rgba(255,255,255,0.15);
+    color: #fff; outline: none; transition: background 0.3s;
+  }
+  .search-container input:focus { background: rgba(255,255,255,0.25); }
+  .search-container input::placeholder { color: rgba(255,255,255,0.5); }
+  .search-container button {
+    padding: 12px 20px; border: none; border-radius: 12px;
+    background: #6c63ff; color: #fff; font-size: 1rem;
+    cursor: pointer; transition: background 0.3s;
+  }
+  .search-container button:hover { background: #554ed4; }
+
+  /* ============================================= */
+  /* MESSAGGIO DI ERRORE                           */
+  /* ============================================= */
+  .error-msg {
+    background: rgba(255,70,70,0.25); color: #ff9a9a;
+    padding: 10px 18px; border-radius: 10px;
+    margin-bottom: 15px; display: none;
+    max-width: 500px; text-align: center;
+  }
+
+  /* ============================================= */
+  /* GRIGLIA DELLE CARD                            */
+  /* ============================================= */
+  .cards-container {
+    display: flex; flex-wrap: wrap; gap: 20px;
+    justify-content: center; width: 100%; max-width: 900px;
+  }
+
+  /* ============================================= */
+  /* CARD METEO (GLASSMORPHISM)                    */
+  /* ============================================= */
+  .weather-card {
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 18px; padding: 24px;
+    width: 260px; text-align: center;
+    position: relative; transition: transform 0.3s;
+    animation: fadeIn 0.4s ease;
+  }
+  .weather-card:hover { transform: translateY(-5px); }
+  .weather-card .city-name { font-size: 1.3rem; font-weight: 700; margin-bottom: 4px; }
+  .weather-card .country { font-size: 0.85rem; color: rgba(255,255,255,0.6); margin-bottom: 12px; }
+  .weather-card .icon { font-size: 3rem; margin: 8px 0; }
+  .weather-card .temp { font-size: 2.4rem; font-weight: 700; }
+  .weather-card .desc { font-size: 0.95rem; color: rgba(255,255,255,0.7); margin: 6px 0 12px; }
+  .weather-card .details {
+    display: flex; justify-content: space-around;
+    font-size: 0.82rem; color: rgba(255,255,255,0.65);
+  }
+
+  /* Loading card */
+  .weather-card.loading { opacity: 0.6; }
+  .weather-card.loading .icon { animation: pulse 1s infinite; }
+
+  /* Bottone rimuovi */
+  .remove-btn {
+    position: absolute; top: 10px; right: 12px;
+    background: none; border: none; color: rgba(255,255,255,0.4);
+    font-size: 1.2rem; cursor: pointer; transition: color 0.2s;
+  }
+  .remove-btn:hover { color: #ff6b6b; }
+
+  /* Animazioni */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.2); }
+  }
+</style>
+</head>
+<body>
+
+<h1>🌤️ Weather App</h1>
+
+<!-- Barra di ricerca -->
+<div class="search-container">
+  <input type="text" id="cityInput" placeholder="Inserisci una città..." />
+  <button id="searchBtn">Cerca</button>
+</div>
+
+<!-- Messaggio di errore (nascosto di default) -->
+<div class="error-msg" id="errorMsg"></div>
+
+<!-- Contenitore delle card meteo -->
+<div class="cards-container" id="results"></div>
+
+<script>
+  // =============================================
+  // PASSAGGIO 1: Selezione degli elementi DOM
+  // =============================================
+  var cityInput = document.getElementById('cityInput');
+  var searchBtn = document.getElementById('searchBtn');
+  var errorMsg = document.getElementById('errorMsg');
+  var results = document.getElementById('results');
+
+  // =============================================
+  // PASSAGGIO 2: Mappa dei codici meteo
+  // =============================================
+  // L'API Open-Meteo restituisce un "weathercode" numerico.
+  // Questa mappa converte ogni codice in un'emoji e una descrizione.
+  var weatherCodeMap = {
+    0:  { icon: '☀️', desc: 'Cielo sereno' },
+    1:  { icon: '🌤️', desc: 'Prevalentemente sereno' },
+    2:  { icon: '⛅', desc: 'Parzialmente nuvoloso' },
+    3:  { icon: '☁️', desc: 'Coperto' },
+    45: { icon: '🌫️', desc: 'Nebbia' },
+    48: { icon: '🌫️', desc: 'Nebbia con brina' },
+    51: { icon: '🌦️', desc: 'Pioggerella leggera' },
+    53: { icon: '🌦️', desc: 'Pioggerella moderata' },
+    55: { icon: '🌧️', desc: 'Pioggerella intensa' },
+    61: { icon: '🌧️', desc: 'Pioggia leggera' },
+    63: { icon: '🌧️', desc: 'Pioggia moderata' },
+    65: { icon: '🌧️', desc: 'Pioggia forte' },
+    71: { icon: '🌨️', desc: 'Neve leggera' },
+    73: { icon: '🌨️', desc: 'Neve moderata' },
+    75: { icon: '❄️', desc: 'Neve intensa' },
+    80: { icon: '🌦️', desc: 'Rovesci leggeri' },
+    81: { icon: '🌧️', desc: 'Rovesci moderati' },
+    82: { icon: '⛈️', desc: 'Rovesci violenti' },
+    95: { icon: '⛈️', desc: 'Temporale' },
+    96: { icon: '⛈️', desc: 'Temporale con grandine leggera' },
+    99: { icon: '⛈️', desc: 'Temporale con grandine forte' }
+  };
+
+  // =============================================
+  // PASSAGGIO 3: Funzione principale di ricerca
+  // =============================================
+  // Controlla che l'input non sia vuoto,
+  // poi avvia il processo di recupero dati
+  function handleSearch() {
+    var city = cityInput.value.trim();
+    errorMsg.textContent = '';
+    errorMsg.style.display = 'none';
+
+    // Validazione: se il campo è vuoto, mostra errore
+    if (!city) {
+      errorMsg.textContent = 'Per favore inserisci il nome di una città.';
+      errorMsg.style.display = 'block';
+      return;
+    }
+
+    // Pulisce il campo di input dopo la ricerca
+    cityInput.value = '';
+
+    // Avvia il recupero dei dati meteo
+    getWeather(city);
+  }
+
+  // =============================================
+  // PASSAGGIO 4: Funzione getWeather (asincrona)
+  // =============================================
+  // Questa è la funzione principale che:
+  // 1. Chiama l'API Geocoding per ottenere latitudine e longitudine
+  // 2. Usa le coordinate per chiamare l'API Meteo
+  // 3. Mostra i risultati o un errore
+  async function getWeather(city) {
+
+    // Mostra un messaggio di caricamento
+    var loadingId = showLoading(city);
+
+    try {
+      // --- STEP A: Geocoding ---
+      // L'API Open-Meteo NON accetta nomi di città direttamente.
+      // Dobbiamo prima convertire il nome in coordinate geografiche.
+      var geoUrl = 'https://geocoding-api.open-meteo.com/v1/search?name='
+                   + encodeURIComponent(city)
+                   + '&count=1&language=it&format=json';
+
+      var geoResponse = await fetch(geoUrl);
+
+      // Controlla che la risposta sia OK (status 200)
+      if (!geoResponse.ok) {
+        throw new Error('Errore nella richiesta di geocoding.');
+      }
+
+      var geoData = await geoResponse.json();
+
+      // Se non trova risultati, mostra errore
+      if (!geoData.results || geoData.results.length === 0) {
+        removeLoading(loadingId);
+        errorMsg.textContent = 'Città "' + city + '" non trovata. Riprova.';
+        errorMsg.style.display = 'block';
+        setTimeout(function() { errorMsg.style.display = 'none'; }, 4000);
+        return;
+      }
+
+      var place = geoData.results[0];
+      var lat = place.latitude;
+      var lon = place.longitude;
+      var cityName = place.name;
+      var country = place.country || '';
+
+      // --- STEP B: Dati Meteo ---
+      var weatherUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat
+                     + '&longitude=' + lon
+                     + '&current_weather=true';
+
+      var weatherResponse = await fetch(weatherUrl);
+
+      if (!weatherResponse.ok) {
+        throw new Error('Errore nella richiesta meteo.');
+      }
+
+      var weatherData = await weatherResponse.json();
+
+      if (!weatherData.current_weather) {
+        throw new Error('Dati meteo non disponibili.');
+      }
+
+      // Rimuove il loading e mostra la card
+      removeLoading(loadingId);
+      showWeatherCard(cityName, country, weatherData.current_weather);
+
+    } catch (err) {
+      removeLoading(loadingId);
+      errorMsg.textContent = 'Errore di connessione. Controlla la rete e riprova.';
+      errorMsg.style.display = 'block';
+      setTimeout(function() { errorMsg.style.display = 'none'; }, 4000);
+      console.error(err);
+    }
+  }
+
+  // =============================================
+  // PASSAGGIO 5: Mostra card di caricamento
+  // =============================================
+  function showLoading(city) {
+    var id = 'loading-' + Date.now();
+    var card = document.createElement('div');
+    card.className = 'weather-card loading';
+    card.id = id;
+    card.innerHTML = '<div class="city-name">' + city + '</div>'
+                   + '<div class="icon">⏳</div>'
+                   + '<div class="desc">Caricamento...</div>';
+    results.prepend(card);
+    return id;
+  }
+
+  // Rimuove la card di caricamento
+  function removeLoading(id) {
+    var el = document.getElementById(id);
+    if (el) el.remove();
+  }
+
+  // =============================================
+  // PASSAGGIO 6: Mostra la card meteo finale
+  // =============================================
+  function showWeatherCard(cityName, country, cw) {
+    var info = weatherCodeMap[cw.weathercode] || { icon: '❓', desc: 'Sconosciuto' };
+
+    var card = document.createElement('div');
+    card.className = 'weather-card';
+    card.innerHTML =
+      '<button class="remove-btn" title="Rimuovi">&times;</button>' +
+      '<div class="city-name">' + cityName + '</div>' +
+      '<div class="country">' + country + '</div>' +
+      '<div class="icon">' + info.icon + '</div>' +
+      '<div class="temp">' + cw.temperature + '°C</div>' +
+      '<div class="desc">' + info.desc + '</div>' +
+      '<div class="details">' +
+        '<span>💨 ' + cw.windspeed + ' km/h</span>' +
+        '<span>🧭 ' + cw.winddirection + '°</span>' +
+      '</div>';
+
+    // Bottone rimuovi
+    card.querySelector('.remove-btn').addEventListener('click', function() {
+      card.remove();
+    });
+
+    results.prepend(card);
+  }
+
+  // =============================================
+  // PASSAGGIO 7: Event Listeners
+  // =============================================
+  // Click sul bottone Cerca
+  searchBtn.addEventListener('click', handleSearch);
+
+  // Pressione del tasto Enter nel campo di input
+  cityInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') handleSearch();
+  });
+</script>
+</body>
+</html>
